@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element */
+import Link from "next/link";
 import { DateFilterBar } from "@/app/components/dashboard/DateFilterBar";
 import { OverviewStatCard } from "@/app/components/dashboard/overview/OverviewStatCard";
 import { RevenueCard } from "@/app/components/dashboard/overview/RevenueCard";
@@ -20,6 +21,14 @@ export function ServiceBookingsPage() {
         <h1 className="text-[28px] font-normal leading-[1.4] text-[#1D2739]">Service Bookings</h1>
         <DateFilterBar />
       </div>
+
+      <Link
+        href="/dashboard/service-bookings/unanswered"
+        className="flex items-center justify-between rounded-2xl border border-[#FFD6A8] bg-[#FFF7ED] px-5 py-3 text-[14px] font-medium text-[#9A3412] hover:bg-[#FFEFDC]"
+      >
+        <span>6 booking requests timed out with no provider answering. Book for these customers manually.</span>
+        <span className="text-[12px] font-semibold text-[#711E00] underline">Review requests</span>
+      </Link>
 
       <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
         <OverviewStatCard title="Total Bookings" icon={bookingsIcon} value={100} change="30.2%" trend="up" unit="Bookings" />
