@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { fetchUsers, getUserDisplayName, type User } from "@/app/lib/api";
 
 const USER_TYPES = ["Vehicle Owners", "Fleets Owners", "Service Providers"] as const;
 
@@ -10,7 +11,9 @@ export type NewEmail = {
   title: string;
   body: string;
   userType: EmailUserType;
-  image?: File;
+  /** Alerts only: recipient user ids and optional in-app route. */
+  recipientIds?: string[];
+  route?: string;
   scheduledAt?: { month: string; date: string; time: string };
 };
 
@@ -25,11 +28,12 @@ const TIMES = Array.from({ length: 24 }, (_, i) => {
 });
 
 type CreateEmailDrawerProps = {
-  /** "Alert" adds the image upload section. */
+  /** "Alert" sends a push notification. */
   kind?: "Email" | "Alert";
   open: boolean;
   onClose: () => void;
-  onSend?: (email: NewEmail) => void;
+  /** May return a promise; the drawer stays open (and shows sending) until it settles. */
+  onSend?: (email: NewEmail) => void | Promise<void>;
   onSchedule?: (email: NewEmail) => void;
 };
 
@@ -72,93 +76,68 @@ function SelectField({
   );
 }
 
-const formatSize = (bytes: number) =>
-  bytes >= 1024 * 1024 ? `${Math.round(bytes / (1024 * 1024))}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`;
-
-function formatStamp(d: Date) {
-  const date = d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(" ", "").toLowerCase();
-  return `${date} | ${time}`;
-}
-
-function ImageUpload({ file, onChange }: { file: File | null; onChange: (f: File | null) => void }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [stamp] = useState(() => formatStamp(new Date()));
-
-  return (
-    <div className="space-y-4">
-      <p className="text-[16px] font-medium leading-[1.4] text-[#101828]">Upload Image</p>
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/svg+xml,image/png,image/jpeg,image/gif"
-        className="hidden"
-        onChange={(e) => {
-          onChange(e.target.files?.[0] ?? null);
-          e.target.value = "";
-        }}
-      />
-      <div className="flex flex-col items-center gap-4 rounded-2xl border-[1.5px] border-dashed border-[#FA9874] bg-[#FFFBFA] px-6 py-7">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/icons/marketing/upload.svg" alt="" width={55.14} height={54.76} />
-        <div className="space-y-0.5 text-center">
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className="text-[13.69px] font-semibold leading-[1.45] text-[#711E00]"
-          >
-            Click to upload
-          </button>
-          <p className="text-[11.73px] leading-[1.45] text-[#98A2B3]">SVG, PNG, JPG or GIF (max. 800x400px)</p>
-        </div>
-        <div className="flex w-full items-center gap-2" aria-hidden="true">
-          <span className="h-px flex-1 bg-[#F0F2F5]" />
-          <span className="text-[11.73px] font-semibold leading-[1.45] text-[#98A2B3]">OR</span>
-          <span className="h-px flex-1 bg-[#F0F2F5]" />
-        </div>
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          className="rounded-md bg-[#711E00] px-4 py-2 text-[13.69px] font-semibold text-white"
-        >
-          Browse Files
-        </button>
-      </div>
-
-      {file && (
-        <div className="flex items-center gap-4 border-b border-[#F0F2F5] pb-6">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/icons/marketing/file-done.svg" alt="" width={47.4} height={46.94} />
-          <div className="min-w-0 flex-1 space-y-1">
-            <p className="truncate text-[13.39px] font-medium leading-[1.45] text-black">{file.name}</p>
-            <p className="flex items-center gap-1.5 text-[11.47px] font-medium leading-[1.45] text-[#98A2B3]">
-              <span>{stamp}</span>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/icons/marketing/dot.svg" alt="" width={3.9} height={3.9} />
-              <span>{formatSize(file.size)}</span>
-            </p>
-          </div>
-          <button type="button" aria-label="Remove image" onClick={() => onChange(null)}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icons/marketing/bin.svg" alt="" width={27.38} height={27.38} />
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
+const ALL = "__all__";
 const FIELD = "w-full rounded-lg border border-[#D1D5DC] bg-[#F9FAFB] px-4 text-[16px] font-medium text-[#101828] outline-none focus:border-[#711E00]";
 
 export function CreateEmailDrawer({ kind = "Email", open, onClose, onSend, onSchedule }: CreateEmailDrawerProps) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [image, setImage] = useState<File | null>(null);
   const [userType, setUserType] = useState<EmailUserType>("Vehicle Owners");
   const [scheduling, setScheduling] = useState(false);
   const [month, setMonth] = useState("April");
   const [date, setDate] = useState("08");
   const [time, setTime] = useState("3:00 PM");
+  const [recipients, setRecipients] = useState<User[]>([]);
+  const [recipientId, setRecipientId] = useState("");
+  const [route, setRoute] = useState("");
+  const [sending, setSending] = useState(false);
+  const [loadingRecipients, setLoadingRecipients] = useState(false);
+  const [recipientsError, setRecipientsError] = useState("");
+
+  const isAlert = kind === "Alert";
+
+  useEffect(() => {
+    if (!open || !isAlert) return;
+    let cancelled = false;
+    setRecipientId("");
+    setRecipients([]);
+    setRecipientsError("");
+    setLoadingRecipients(true);
+    const apiType = userType === "Service Providers" ? "Service Provider" : "Car Owner";
+    (async () => {
+      const all: User[] = [];
+      let page = 1;
+      let totalPages = 1;
+      do {
+        const res = await fetchUsers({ page, limit: 100, type: apiType });
+        all.push(...res.data);
+        totalPages = res.meta.totalPages;
+        page += 1;
+      } while (page <= totalPages && page <= 50 && !cancelled);
+      // Only users with a registered device who haven't turned push off.
+      if (!cancelled) {
+        setRecipients(
+          all.filter(
+            (u) =>
+              u.firebaseClientId &&
+              (!Array.isArray(u.notificationType) || u.notificationType.includes("push")),
+          ),
+        );
+      }
+    })()
+      .catch((err) => {
+        if (!cancelled) {
+          setRecipients([]);
+          setRecipientsError(err instanceof Error ? err.message : "Failed to load users");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRecipients(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isAlert, userType]);
 
   useEffect(() => {
     if (!open) {
@@ -175,14 +154,34 @@ export function CreateEmailDrawer({ kind = "Email", open, onClose, onSend, onSch
 
   if (!open) return null;
 
-  const email: NewEmail = { title: title.trim(), body: body.trim(), userType, ...(image && { image }) };
-  const canSubmit = Boolean(email.title && email.body);
+  const email: NewEmail = {
+    title: title.trim(),
+    body: body.trim(),
+    userType,
+    ...(isAlert && {
+      recipientIds: recipientId === ALL ? recipients.map((u) => u.id) : recipientId ? [recipientId] : [],
+      route: route.trim() || undefined,
+    }),
+  };
+  const routeTrim = route.trim();
+  const routeInvalid = isAlert && routeTrim !== "" && !routeTrim.startsWith("/");
+  const canSubmit = Boolean(email.title && email.body && (!isAlert || (recipientId && !routeInvalid)));
 
-  const finish = (cb?: (email: NewEmail) => void) => {
-    cb?.(email);
+  const finish = async (cb?: (email: NewEmail) => void | Promise<void>) => {
+    if (sending) return;
+    setSending(true);
+    try {
+      await cb?.(email);
+    } catch {
+      // The caller reports the error; keep the form open so nothing is lost.
+      setSending(false);
+      return;
+    }
+    setSending(false);
     setTitle("");
     setBody("");
-    setImage(null);
+    setRecipientId("");
+    setRoute("");
     setUserType("Vehicle Owners");
     setScheduling(false);
     onClose();
@@ -220,8 +219,6 @@ export function CreateEmailDrawer({ kind = "Email", open, onClose, onSend, onSch
 
         <div className="flex-1 space-y-8 overflow-y-auto px-8 pb-8">
           <div className="space-y-[18px] rounded-2xl border border-[#D1D5DC] bg-[#F9FAFB] p-6">
-            {kind === "Alert" && <ImageUpload file={image} onChange={setImage} />}
-
             <label className="block space-y-2">
               <span className="text-[16px] font-medium leading-[1.4] text-[#101828]">Title</span>
               <input
@@ -266,6 +263,50 @@ export function CreateEmailDrawer({ kind = "Email", open, onClose, onSend, onSch
                 })}
               </div>
             </div>
+
+            {isAlert && (
+              <>
+                <label className="block space-y-2">
+                  <span className="text-[16px] font-medium leading-[1.4] text-[#101828]">Recipient</span>
+                  <select
+                    value={recipientId}
+                    onChange={(e) => setRecipientId(e.target.value)}
+                    className={`${FIELD} h-14`}
+                  >
+                    <option value="">
+                      {loadingRecipients
+                        ? "Loading users..."
+                        : recipients.length
+                          ? "Select a recipient"
+                          : "No users with push enabled"}
+                    </option>
+                    {recipients.length > 0 && (
+                      <option value={ALL}>
+                        All {userType} with push enabled ({recipients.length})
+                      </option>
+                    )}
+                    {recipients.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {getUserDisplayName(u)} ({u.email})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-2">
+                  <span className="text-[16px] font-medium leading-[1.4] text-[#101828]">
+                    Open screen on tap (optional)
+                  </span>
+                  <input
+                    value={route}
+                    onChange={(e) => setRoute(e.target.value)}
+                    placeholder="/notifications"
+                    className={`${FIELD} h-14`}
+                  />
+                  {routeInvalid && <span className="block text-[12px] text-[#B42318]">Route must start with &quot;/&quot;</span>}
+                </label>
+                {recipientsError && <p className="text-[12px] text-[#B42318]">{recipientsError}</p>}
+              </>
+            )}
           </div>
 
           {scheduling ? (
@@ -285,21 +326,24 @@ export function CreateEmailDrawer({ kind = "Email", open, onClose, onSend, onSch
             </>
           ) : (
             <div className="flex gap-8">
+              {/* Push has no scheduling support in the API. */}
+              {!isAlert && (
+                <button
+                  type="button"
+                  disabled={!canSubmit}
+                  onClick={() => setScheduling(true)}
+                  className="h-16 flex-1 rounded-lg bg-[#F3F4F6] text-[16px] font-medium text-[#737373] disabled:cursor-not-allowed"
+                >
+                  Schedule
+                </button>
+              )}
               <button
                 type="button"
-                disabled={!canSubmit}
-                onClick={() => setScheduling(true)}
-                className="h-16 flex-1 rounded-lg bg-[#F3F4F6] text-[16px] font-medium text-[#737373] disabled:cursor-not-allowed"
-              >
-                Schedule
-              </button>
-              <button
-                type="button"
-                disabled={!canSubmit}
+                disabled={!canSubmit || sending}
                 onClick={() => finish(onSend)}
                 className="h-16 flex-1 rounded-lg bg-[#711E00] text-[16px] font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Send Now
+                {sending ? "Sending..." : "Send Now"}
               </button>
             </div>
           )}

@@ -1,18 +1,28 @@
+"use client";
+
 import { DateFilterBar } from "@/app/components/dashboard/DateFilterBar";
 import { OverviewStatCard } from "@/app/components/dashboard/overview/OverviewStatCard";
 import { RevenueCard } from "@/app/components/dashboard/overview/RevenueCard";
 import { VehiclesTable } from "./VehiclesTable";
+import { groupFleets, useVehicles } from "./vehicles";
 
 const carIcon = <img src="/icons/overview/car-vehicles.svg" alt="" className="size-4" />;
 
-const stats = [
-  { title: "Total Vehicles", value: "3,000", unit: "Vehicles" },
-  { title: "Total Fleets", value: "100", unit: "Fleets" },
-  { title: "Active Vehicles", value: "2,500", unit: "Vehicles" },
-  { title: "Inactive Vehicles", value: "500", unit: "Vehicles" },
-];
-
 export function VehicleManagementPage() {
+  const result = useVehicles();
+  const { vehicles } = result;
+  const ready = !result.loading && !result.error;
+  const stats = [
+    { title: "Total Vehicles", value: ready ? vehicles.length : "—", unit: "Vehicles" },
+    { title: "Owners with Vehicles", value: ready ? new Set(vehicles.map((v) => v.ownerId)).size : "—", unit: "Owners" },
+    { title: "Total Fleets", value: ready ? groupFleets(vehicles).length : "—", unit: "Owners with 2+ vehicles" },
+    {
+      title: "With Health Report",
+      value: ready ? vehicles.filter((v) => v.healthInfo).length : "—",
+      unit: "Vehicles",
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -27,8 +37,6 @@ export function VehicleManagementPage() {
             title={title}
             icon={carIcon}
             value={value}
-            change="12.8%"
-            trend="down"
             unit={unit}
           />
         ))}
@@ -36,7 +44,7 @@ export function VehicleManagementPage() {
 
       <RevenueCard />
 
-      <VehiclesTable />
+      <VehiclesTable {...result} />
     </div>
   );
 }

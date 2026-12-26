@@ -4,8 +4,8 @@ type OverviewStatCardProps = {
   title: string;
   icon: ReactNode;
   value: string | number;
-  change: string;
-  trend: "up" | "down";
+  change?: string;
+  trend?: "up" | "down";
   unit: string;
   action?: ReactNode;
 };
@@ -22,7 +22,7 @@ export function OverviewStatCard({ title, icon, value, change, trend, unit, acti
       <div className="mt-6 flex flex-col">
         <div className="-mb-1 flex items-center gap-2">
           <span className="text-[32px] font-medium leading-[1.4] text-[#1E2939]">{value}</span>
-          <TrendBadge change={change} isUp={isUp} />
+          {change && <TrendBadge change={change} isUp={isUp} />}
         </div>
         <p className="text-[12px] font-medium leading-[1.4] text-[#6A7282]">{unit}</p>
       </div>

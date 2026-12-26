@@ -1,29 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
 import { SearchIcon } from "../icons";
 import { DateRangePicker, type DateRange } from "../DateRangePicker";
 import { TableFooter } from "../TableFooter";
 import { SectionDivider } from "../vehicle-owners/VehicleOwnersGrid";
-import { BookingsGrid, bookingRows } from "./ServiceBookingsGrid";
+import { BookingsGrid } from "./ServiceBookingsGrid";
+import { useBookingFilters, useBookings } from "./bookings";
 
 const subTabs = ["Single Vehicle", "Fleets"] as const;
-type SubTab = (typeof subTabs)[number];
 
 export function ServiceBookingsListPage() {
-  const [subTab, setSubTab] = useState<SubTab>("Single Vehicle");
-  const [page, setPage] = useState(1);
-  const [query, setQuery] = useState("");
-  const [dateRange, setDateRange] = useState<DateRange>({ from: "2026-01-01", to: "2026-05-31" });
-
-  const visibleRows = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    if (!term) return bookingRows;
-    return bookingRows.filter((r) =>
-      [r.id, r.owner, r.services, r.provider, r.location].some((v) => v.toLowerCase().includes(term)),
-    );
-  }, [query]);
+  const { bookings, loading, error } = useBookings();
+  const { subTab, setSubTab, query, setQuery, dateRange, setDateRange, rows, footer } = useBookingFilters(bookings, 10);
+  const emptyText = loading ? "Loading bookings..." : error || "No bookings found";
 
   return (
     <div className="space-y-6">
@@ -83,17 +73,10 @@ export function ServiceBookingsListPage() {
         </div>
 
         <div className="mt-4">
-          <BookingsGrid rows={visibleRows} />
+          <BookingsGrid rows={rows} emptyText={emptyText} />
         </div>
 
-        <TableFooter
-          page={page}
-          totalPages={10}
-          first={visibleRows.length ? 1 : 0}
-          last={visibleRows.length}
-          total={500}
-          onPageChange={setPage}
-        />
+        <TableFooter {...footer} />
       </section>
     </div>
   );

@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import toast from "react-hot-toast";
+import { sendPushNotification } from "@/app/lib/api";
 import { OverviewStatCard } from "@/app/components/dashboard/overview/OverviewStatCard";
 import { TableFooter } from "@/app/components/dashboard/TableFooter";
-import { CreateEmailDrawer } from "./CreateEmailDrawer";
+import { CreateEmailDrawer, type NewEmail } from "./CreateEmailDrawer";
 
 const TABS = ["Emails", "Alerts", "Whip Points", "Rewards"] as const;
 
@@ -64,6 +66,42 @@ export function MarketingPage() {
   const [tab, setTab] = useState<Tab>("Emails");
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const handleSend = async (msg: NewEmail) => {
+    if (tab !== "Alerts") {
+      toast.error("Sending emails isn't available yet. Use the Alerts tab to send push notifications.");
+      throw new Error("not supported");
+    }
+    const ids = msg.recipientIds ?? [];
+    if (ids.length === 0) {
+      toast.error("No recipients selected");
+      throw new Error("no recipients");
+    }
+    let sent = 0;
+    let failed = 0;
+    let lastError = "";
+    // The endpoint targets one user at a time, so send in small parallel batches.
+    for (let i = 0; i < ids.length; i += 5) {
+      const results = await Promise.allSettled(
+        ids.slice(i, i + 5).map((userId) =>
+          sendPushNotification({ userId, title: msg.title, body: msg.body, route: msg.route }),
+        ),
+      );
+      for (const r of results) {
+        if (r.status === "fulfilled") sent += 1;
+        else {
+          failed += 1;
+          lastError = r.reason instanceof Error ? r.reason.message : "Request failed";
+        }
+      }
+    }
+    if (sent === 0) {
+      toast.error(lastError || "Failed to send push notification");
+      throw new Error(lastError);
+    }
+    if (failed > 0) toast.error(`Sent to ${sent}, failed for ${failed}`);
+    else toast.success(sent === 1 ? "Push notification sent" : `Push notification sent to ${sent} users`);
+  };
 
   const first = (page - 1) * PAGE_SIZE + 1;
   const last = Math.min(page * PAGE_SIZE, TOTAL_ENTRIES);
@@ -169,7 +207,7 @@ export function MarketingPage() {
         </>
       )}
 
-      <CreateEmailDrawer kind={tab === "Alerts" ? "Alert" : "Email"} open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      <CreateEmailDrawer kind={tab === "Alerts" ? "Alert" : "Email"} open={drawerOpen} onSend={handleSend} onClose={() => setDrawerOpen(false)} />
     </div>
   );
 }

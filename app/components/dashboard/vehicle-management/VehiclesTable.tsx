@@ -1,34 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
 import { SearchIcon } from "../icons";
 import { DateRangePicker, type DateRange } from "../DateRangePicker";
 import { TableFooter } from "../TableFooter";
 import { SectionDivider } from "../vehicle-owners/VehicleOwnersGrid";
-import { VehiclesGrid, filterVehicles, fleetSampleRow, sampleRow, type VehicleRow } from "./VehiclesGrid";
+import { VehiclesGrid } from "./VehiclesGrid";
+import { useVehicleFilters, type useVehicles } from "./vehicles";
 
 const tabs = ["Single Vehicle", "Fleets"] as const;
-type Tab = (typeof tabs)[number];
 
-const TOTAL_ENTRIES = 500;
-const PAGE_SIZE = 3;
-
-const singleRows: VehicleRow[] = Array.from({ length: PAGE_SIZE }, () => sampleRow);
-const fleetRows: VehicleRow[] = Array.from({ length: PAGE_SIZE }, () => fleetSampleRow);
-
-export function VehiclesTable() {
-  const [activeTab, setActiveTab] = useState<Tab>("Single Vehicle");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [dateRange, setDateRange] = useState<DateRange>({ from: "2026-01-01", to: "2026-05-31" });
-
-  const visibleRows = useMemo(
-    () => filterVehicles(activeTab === "Fleets" ? fleetRows : singleRows, query),
-    [activeTab, query],
-  );
-
-  const first = (page - 1) * PAGE_SIZE + 1;
+export function VehiclesTable({ vehicles, failedOwners, loading, error }: ReturnType<typeof useVehicles>) {
+  const { tab: activeTab, setTab: setActiveTab, query, setQuery, dateRange, setDateRange, rows, firstNo, footer } = useVehicleFilters(vehicles, 3);
+  const emptyText = loading ? "Loading vehicles..." : error || "No vehicles found";
 
   return (
     <div className="space-y-4">
@@ -76,17 +60,15 @@ export function VehiclesTable() {
         </div>
 
         <div className="mt-4">
-          <VehiclesGrid rows={visibleRows} firstNo={first} tab={activeTab} />
+          <VehiclesGrid rows={rows} firstNo={firstNo} tab={activeTab} emptyText={emptyText} />
+          {failedOwners > 0 && (
+            <p className="px-6 py-2 text-[12px] text-[#B42318]">
+              Vehicles for {failedOwners} owners could not be loaded. Reload the page to retry.
+            </p>
+          )}
         </div>
 
-        <TableFooter
-          page={page}
-          totalPages={Math.ceil(TOTAL_ENTRIES / PAGE_SIZE)}
-          first={first}
-          last={first + PAGE_SIZE - 1}
-          total={TOTAL_ENTRIES}
-          onPageChange={setPage}
-        />
+        <TableFooter {...footer} />
       </section>
     </div>
   );
