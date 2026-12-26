@@ -2,54 +2,28 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, type ReactNode } from "react";
+import type { OwnedVehicle } from "@/app/lib/api";
+import { formatDay, vehicleName } from "./vehicles";
 
-// Placeholder content from the design; no vehicle-details endpoint is wired up yet.
-const vehicle = {
-  name: "BMW M6 Coupe LCI 2014",
-  addedAt: "17-Apr-2026 . 12:43 PM",
-  healthScore: 90,
-  mileage: "7,7005",
-  serviceDue: "03/04/2026",
-  accidents: "2 Found",
+type HealthInfo = {
+  vehicleHealthScore?: number;
+  vitalInformation?: { mileage?: string; serviceDue?: string; accidents?: string };
+  notes?: string;
+} & Record<string, unknown>;
+
+const HEALTH_SECTIONS = [
+  ["vehicleIdentity", "Vehicle Identity"],
+  ["engineAndPerformance", "Engine & Performance"],
+  ["performanceFigures", "Performance figures"],
+  ["dimensionsAndWeight", "Dimensions & weight"],
+  ["fuelConsumption", "Fuel consumption"],
+] as const;
+
+// "kerbWeight" -> "Kerb weight"
+const label = (key: string) => {
+  const words = key.replace(/([A-Z0-9]+)/g, " $1").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 };
-
-const sections: { title: string; rows: [string, string][] }[] = [
-  {
-    title: "Vehicle Identity",
-    rows: [
-      ["Brand:", "BMW M6 Coupe LCI 2014 (Red)"],
-      ["Body style:", "2-door Coupe . 4 Seats"],
-      ["Drive type:", "Rear-wheel drive (RWD)"],
-      ["Trim:", "Base / Competition Package"],
-    ],
-  },
-  {
-    title: "Engine & Performance",
-    rows: [
-      ["Engine:", "4.4L twin-turbo V8, DOHC, 90° configuration, 32 valves"],
-      ["Power:", "552 bhp (560 PS / 412 kW) at 6,000–7,000 rpm"],
-      ["Torque:", "680 Nm (502 lb·ft) at 1,500–5,750 rpm"],
-      ["Transmission:", "7-speed dual-clutch (M-DCT) with paddle shifters"],
-    ],
-  },
-  {
-    title: "Performance figures",
-    rows: [["0–100 km/h:", "4.2 seconds · Top speed: 250 km/h (155 mph)"]],
-  },
-  {
-    title: "Dimensions & weight",
-    rows: [["Kerb weight:", "1,925 kg (4,244 lbs)"]],
-  },
-  {
-    title: "Fuel consumption",
-    rows: [
-      ["Urban:", "13.9 l/100km"],
-      ["Extra-urban:", "7.6 l/100km"],
-      ["Combined:", "9.9 l/100km"],
-      ["CO₂ emissions:", "231 g/km"],
-    ],
-  },
-];
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -61,31 +35,33 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Stat({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
+function Fields({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <div className="flex flex-col items-center gap-1.5 text-center text-[19px] leading-[1.4]">
-      {icon}
-      <div className="flex flex-col items-center gap-[3px]">
-        <span className="text-[#4A5565]">{label}</span>
-        <span className="font-semibold text-[#364153]">{value}</span>
-      </div>
-    </div>
+    <dl className="flex flex-col gap-3">
+      {rows.map(([name, value]) => (
+        <div key={name} className="flex flex-wrap gap-x-1.5 text-[16px] leading-[1.4]">
+          <dt className="text-[#4A5565]">{name}:</dt>
+          <dd className="break-all font-semibold text-[#364153]">{value || "—"}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
-const StatDivider = () => <span className="h-[94px] w-px bg-[#D1D5DC]" aria-hidden="true" />;
-
-export function VehicleDetailsDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function VehicleDetailsDrawer({ vehicle, onClose }: { vehicle: OwnedVehicle | null; onClose: () => void }) {
   useEffect(() => {
-    if (!open) return;
+    if (!vehicle) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [vehicle, onClose]);
 
-  if (!open) return null;
+  if (!vehicle) return null;
+
+  const health = vehicle.healthInfo as HealthInfo | null | undefined;
+  const vital = health?.vitalInformation;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -108,77 +84,82 @@ export function VehicleDetailsDrawer({ open, onClose }: { open: boolean; onClose
               <path d="M20 12H4m0 0 6-6m-6 6 6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-          <p className="text-[18px] font-medium text-[#4A5565]">{vehicle.addedAt}</p>
+          <p className="text-[18px] font-medium text-[#4A5565]">Added {formatDay(vehicle.createdAt)}</p>
         </div>
 
-        <div className="mx-auto mt-6 flex flex-col gap-[50px]">
-          <div className="flex h-[75px] items-end justify-center rounded-xl bg-[#F9FAFB] px-3 py-[22px]">
-            <p className="text-[24px] font-semibold leading-[1.4] text-[#170600]">{vehicle.name}</p>
+        <div className="mt-6 flex flex-col gap-6">
+          <div className="rounded-xl bg-[#F9FAFB] px-3 py-5 text-center">
+            <p className="text-[24px] font-semibold leading-[1.4] text-[#170600]">{vehicleName(vehicle)}</p>
           </div>
-
-          <div className="relative mx-auto h-[252px] w-full max-w-[552px]">
-            <img src="/icons/profile/car-shadow.svg" alt="" className="absolute bottom-0 left-0 h-[133px] w-full" />
-            <img
-              src="/images/profile/car.png"
-              alt={vehicle.name}
-              className="absolute left-[8%] top-0 h-[189px] w-[85%] object-cover"
-            />
-          </div>
+          {vehicle.imageUrl && (
+            <img src={vehicle.imageUrl} alt={vehicleName(vehicle)} className="mx-auto max-h-[252px] object-contain" />
+          )}
         </div>
 
         <div className="mt-6 flex flex-col gap-[22px] rounded-xl bg-[#F3F4F6] p-[19px]">
-          <div className="flex items-center justify-between rounded-md bg-white p-3">
-            <p className="text-[22px] font-medium text-black">Vehicle Health Score</p>
-            <span className="flex size-[50px] items-center justify-center rounded-md bg-[#711E00] text-[22px] font-medium text-white">
-              {vehicle.healthScore}
-            </span>
-          </div>
-
-          <Panel title="Vital Infomation">
-            <div className="flex items-center justify-between px-3">
-              <Stat
-                icon={<img src="/icons/vehicle/speedometer.svg" alt="" className="size-[37.5px]" />}
-                label="Mileage"
-                value={vehicle.mileage}
-              />
-              <StatDivider />
-              <Stat
-                icon={<img src="/icons/vehicle/info-diamond.svg" alt="" className="m-[2px] size-[33.6px]" />}
-                label="Service due"
-                value={vehicle.serviceDue}
-              />
-              <StatDivider />
-              <Stat
-                icon={
-                  <span className="relative block size-[37.5px]">
-                    <img
-                      src="/icons/vehicle/car.svg"
-                      alt=""
-                      className="absolute left-[2px] top-[3.5px] w-[33.6px] -scale-y-100"
-                    />
-                    <span className="absolute right-0 top-0 flex size-[22.5px] items-center justify-center rounded-full border border-[#101828] bg-white">
-                      <img src="/icons/vehicle/info-diamond-dark.svg" alt="" className="size-[14px]" />
-                    </span>
-                  </span>
-                }
-                label="Accidents"
-                value={vehicle.accidents}
-              />
-            </div>
+          <Panel title="Details">
+            <Fields
+              rows={[
+                ["Owner", vehicle.ownerName],
+                ["Phone", vehicle.ownerPhone],
+                ["Plate number", vehicle.plateNumber],
+                ["VIN", vehicle.vin],
+                ["Colour", vehicle.colour],
+                ["Type", vehicle.vehicleType],
+              ]}
+            />
           </Panel>
 
-          {sections.map(({ title, rows }) => (
-            <Panel key={title} title={title}>
-              <dl className="flex flex-col gap-[25px]">
-                {rows.map(([label, value]) => (
-                  <div key={label} className="flex flex-wrap gap-x-1.5 text-[19px] leading-[1.4]">
-                    <dt className="text-[#4A5565]">{label}</dt>
-                    <dd className="font-semibold text-[#364153]">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </Panel>
-          ))}
+          {!health && (
+            <p className="rounded-md bg-white p-4 text-center text-[16px] text-[#6A7282]">
+              No health report has been generated for this vehicle.
+            </p>
+          )}
+
+          {health && (
+            <>
+              <div className="flex items-center justify-between rounded-md bg-white p-3">
+                <p className="text-[22px] font-medium text-black">Vehicle Health Score</p>
+                <span className="flex size-[50px] items-center justify-center rounded-md bg-[#711E00] text-[22px] font-medium text-white">
+                  {health.vehicleHealthScore ?? "—"}
+                </span>
+              </div>
+
+              {vehicle.healthInfoGeneratedAt && (
+                <p className="text-center text-[14px] text-[#6A7282]">
+                  Report generated {formatDay(vehicle.healthInfoGeneratedAt)}
+                </p>
+              )}
+
+              {vital && (
+                <Panel title="Vital Information">
+                  <Fields
+                    rows={[
+                      ["Mileage", vital.mileage],
+                      ["Service due", vital.serviceDue],
+                      ["Accidents", vital.accidents],
+                    ]}
+                  />
+                </Panel>
+              )}
+
+              {HEALTH_SECTIONS.map(([key, title]) => {
+                const section = health[key] as Record<string, string> | undefined;
+                if (!section) return null;
+                return (
+                  <Panel key={key} title={title}>
+                    <Fields rows={Object.entries(section).map(([k, v]) => [label(k), v])} />
+                  </Panel>
+                );
+              })}
+
+              {health.notes && (
+                <Panel title="Notes">
+                  <p className="text-[16px] leading-[1.4] text-[#364153]">{health.notes}</p>
+                </Panel>
+              )}
+            </>
+          )}
         </div>
       </aside>
     </div>

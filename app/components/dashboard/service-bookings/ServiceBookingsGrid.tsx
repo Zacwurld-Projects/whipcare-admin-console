@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import type { Booking } from "@/app/lib/api";
 import { BookingDetailsDrawer } from "./BookingDetailsDrawer";
-
-export type Category = "Completed" | "Ongoing" | "Cancelled";
+import { bookingAmount, bookingLocation, bookingRef, getCategory, money, personName, serviceSummary, type Category } from "./bookings";
 
 const categoryClass: Record<Category, string> = {
   Completed: "text-[#00A63E]",
@@ -11,26 +11,11 @@ const categoryClass: Record<Category, string> = {
   Cancelled: "text-[#E7000B]",
 };
 
-// Placeholder rows from the design; no bookings-list endpoint is wired up yet.
-const categories: Category[] = Array.from({ length: 12 }, (_, i) => (["Completed", "Ongoing", "Cancelled"] as const)[i % 3]);
-export const bookingRows = categories.map((category, key) => ({
-  key,
-  id: "123467WXYZ",
-  owner: "Isaac Zacwurld",
-  services: "Inspection +2",
-  provider: "Mechanic",
-  category,
-  location: "No, 16 Royal villa..",
-  amount: "₦300,000",
-  fee: "₦30,000",
-  date: "17-Apr-2026",
-}));
-
 const headClass = "whitespace-nowrap px-3 py-1.5 text-left text-[14px] font-semibold text-[#364153] first:pl-6 last:pr-6";
 const cellClass = "whitespace-nowrap px-3 py-1.5 text-[14px] font-medium leading-[1.4] first:pl-6 last:pr-6";
 
-export function BookingsGrid({ rows }: { rows: typeof bookingRows }) {
-  const [selected, setSelected] = useState<string | null>(null);
+export function BookingsGrid({ rows, emptyText = "No bookings found" }: { rows: Booking[]; emptyText?: string }) {
+  const [selected, setSelected] = useState<Booking | null>(null);
 
   return (
     <>
@@ -43,7 +28,7 @@ export function BookingsGrid({ rows }: { rows: typeof bookingRows }) {
                 <th className={headClass}>Service(s)</th>
                 <th className={headClass}>Provider</th>
                 <th className={headClass}>Category</th>
-                <th className={headClass}>location</th>
+                <th className={headClass}>Location</th>
                 <th className={headClass}>Amount</th>
                 <th className={headClass}>Service Fee</th>
                 <th className={headClass}>Date</th>
@@ -53,25 +38,27 @@ export function BookingsGrid({ rows }: { rows: typeof bookingRows }) {
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-6 py-10 text-center text-sm text-[#99A1AF]">
-                    No bookings found
+                    {emptyText}
                   </td>
                 </tr>
               ) : (
                 rows.map((row) => (
                   <tr
-                    key={row.key}
-                    onClick={() => setSelected(String(row.key))}
+                    key={row.id}
+                    onClick={() => setSelected(row)}
                     className="h-[52px] cursor-pointer border-b border-[#E5E7EB] hover:bg-[#F9FAFB]"
                   >
-                    <td className={`${cellClass} text-[#4A5565]`}>{row.id}</td>
-                    <td className={`${cellClass} text-[#4A5565]`}>{row.owner}</td>
-                    <td className={`${cellClass} text-[#101828]`}>{row.services}</td>
-                    <td className={`${cellClass} text-[#4A5565]`}>{row.provider}</td>
-                    <td className={`${cellClass} ${categoryClass[row.category]}`}>{row.category}</td>
-                    <td className={`${cellClass} text-[#101828]`}>{row.location}</td>
-                    <td className={`${cellClass} text-[#101828]`}>{row.amount}</td>
-                    <td className={`${cellClass} text-[#101828]`}>{row.fee}</td>
-                    <td className={`${cellClass} text-[#101828]`}>{row.date}</td>
+                    <td className={`${cellClass} text-[#4A5565]`}>{bookingRef(row)}</td>
+                    <td className={`${cellClass} text-[#4A5565]`}>{personName(row.carOwner)}</td>
+                    <td className={`${cellClass} text-[#101828]`}>{serviceSummary(row)}</td>
+                    <td className={`${cellClass} text-[#4A5565]`}>{row.serviceProvider ? personName(row.serviceProvider) : row.serviceType}</td>
+                    <td className={`${cellClass} ${categoryClass[getCategory(row)]}`}>{getCategory(row)}</td>
+                    <td className={`${cellClass} max-w-[180px] truncate text-[#101828]`}>{bookingLocation(row)}</td>
+                    <td className={`${cellClass} text-[#101828]`}>{money(bookingAmount(row))}</td>
+                    <td className={`${cellClass} text-[#101828]`}>{money(row.platformCut || null)}</td>
+                    <td className={`${cellClass} text-[#101828]`}>
+                      {new Date(row.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
+                    </td>
                   </tr>
                 ))
               )}
@@ -79,7 +66,7 @@ export function BookingsGrid({ rows }: { rows: typeof bookingRows }) {
           </table>
         </div>
 
-      <BookingDetailsDrawer open={selected !== null} onClose={() => setSelected(null)} />
+      <BookingDetailsDrawer booking={selected} onClose={() => setSelected(null)} />
     </>
   );
 }

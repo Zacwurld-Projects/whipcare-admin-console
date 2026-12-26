@@ -1,32 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
 import { SearchIcon } from "../icons";
 import { DateRangePicker, type DateRange } from "../DateRangePicker";
 import { TableFooter } from "../TableFooter";
 import { SectionDivider } from "../vehicle-owners/VehicleOwnersGrid";
-import { VehiclesGrid, filterVehicles, fleetSampleRow, sampleRow } from "./VehiclesGrid";
+import { VehiclesGrid } from "./VehiclesGrid";
+import { useVehicleFilters, useVehicles } from "./vehicles";
 
 const subTabs = ["Single Vehicle", "Fleets"] as const;
-type SubTab = (typeof subTabs)[number];
-
-const PAGE_SIZE = 13;
-const TOTAL_ENTRIES = 500;
-const singleRows = Array.from({ length: PAGE_SIZE }, () => sampleRow);
-const fleetRows = Array.from({ length: PAGE_SIZE }, () => fleetSampleRow);
 
 export function VehiclesListPage() {
-  const [subTab, setSubTab] = useState<SubTab>("Single Vehicle");
-  const [page, setPage] = useState(1);
-  const [query, setQuery] = useState("");
-  const [dateRange, setDateRange] = useState<DateRange>({ from: "2026-01-01", to: "2026-05-31" });
-
-  const visibleRows = useMemo(
-    () => filterVehicles(subTab === "Fleets" ? fleetRows : singleRows, query),
-    [subTab, query],
-  );
-  const first = (page - 1) * PAGE_SIZE + 1;
+  const { vehicles, failedOwners, loading, error } = useVehicles();
+  const { tab: subTab, setTab: setSubTab, query, setQuery, dateRange, setDateRange, rows, firstNo, footer } = useVehicleFilters(vehicles, 13);
+  const emptyText = loading ? "Loading vehicles..." : error || "No vehicles found";
 
   return (
     <div className="space-y-6">
@@ -86,17 +73,15 @@ export function VehiclesListPage() {
         </div>
 
         <div className="mt-4">
-          <VehiclesGrid rows={visibleRows} firstNo={first} tab={subTab} />
+          <VehiclesGrid rows={rows} firstNo={firstNo} tab={subTab} emptyText={emptyText} />
+          {failedOwners > 0 && (
+            <p className="px-6 py-2 text-[12px] text-[#B42318]">
+              Vehicles for {failedOwners} owners could not be loaded. Reload the page to retry.
+            </p>
+          )}
         </div>
 
-        <TableFooter
-          page={page}
-          totalPages={Math.ceil(TOTAL_ENTRIES / PAGE_SIZE)}
-          first={first}
-          last={first + visibleRows.length - 1}
-          total={TOTAL_ENTRIES}
-          onPageChange={setPage}
-        />
+        <TableFooter {...footer} />
       </section>
     </div>
   );

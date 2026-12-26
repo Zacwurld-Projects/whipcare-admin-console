@@ -236,6 +236,22 @@ export async function fetchUsers(params: FetchUsersParams = {}): Promise<UsersRe
   return apiRequest<UsersResponse>(`/api/v1/user?${query}`, { method: "GET" });
 }
 
+export type SendPushPayload = {
+  userId: string;
+  title: string;
+  body: string;
+  route?: string;
+};
+
+export async function sendPushNotification(
+  payload: SendPushPayload,
+): Promise<{ status: boolean; message: string }> {
+  return apiRequest<{ status: boolean; message: string }>(
+    "/api/v1/notification/send-push",
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
 export async function fetchUserProfile(userId: string): Promise<UserProfileResponse> {
   return apiRequest<UserProfileResponse>(
     `/api/v1/user/${encodeURIComponent(userId)}/profile`,
@@ -896,4 +912,115 @@ export async function fetchEmailList(
     `/api/v1/admin/website/email-list?${query}`,
     { method: "GET" },
   );
+}
+
+type BookingPerson = {
+  id: string;
+  firstname: string;
+  lastname: string;
+  email: string;
+  phone: string;
+  image: string | null;
+};
+
+export type Booking = {
+  id: string;
+  createdAt: string;
+  scheduledDate?: string | null;
+  completedDate?: string | null;
+  status: string;
+  serviceType: string;
+  serviceMode?: string | null;
+  carOwner?: BookingPerson | null;
+  serviceProvider?: BookingPerson | null;
+  cars?: { id: string; brand: string; carModel: string; year: string; plateNumber: string }[];
+  preferredServices?: { id: string; name: string }[];
+  materials?: { id: string; name: string; price: number }[];
+  tripLocations?: {
+    pickupLocation?: { address?: string };
+    dropoffLocation?: { address?: string };
+  }[];
+  preferredPrice?: number | null;
+  agreedAmount?: number | null;
+  platformCut?: number | null;
+  rating?: number | null;
+  carOwnerNote?: unknown;
+  serviceProviderNote?: unknown;
+  cancelReason?: string | null;
+};
+
+// GET /api/v1/booking isn't in the Postman collection; it lists every booking for admins.
+export async function fetchAllBookings(): Promise<Booking[]> {
+  const all: Booking[] = [];
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const res = await apiRequest<{ data: Booking[]; meta: { totalPages: number } }>(
+      `/api/v1/booking?page=${page}&limit=100`,
+      { method: "GET" },
+    );
+    all.push(...res.data);
+    totalPages = res.meta.totalPages;
+    page += 1;
+  } while (page <= totalPages);
+  return all;
+}
+
+export type Vehicle = {
+  id: string;
+  brand: string;
+  carModel: string;
+  year: string;
+  colour?: string | null;
+  plateNumber?: string | null;
+  vin?: string | null;
+  vehicleType?: string | null;
+  imageUrl?: string | null;
+  healthInfo?: unknown;
+  healthInfoGeneratedAt?: string | null;
+  createdAt: string;
+};
+
+export type OwnedVehicle = Vehicle & {
+  ownerId: string;
+  ownerName: string;
+  ownerPhone: string;
+};
+
+// There is no vehicle-list endpoint, so cars are collected from each car owner's profile.
+export async function fetchAllVehicles(): Promise<{ vehicles: OwnedVehicle[]; failedOwners: number }> {
+  const owners: User[] = [];
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const res = await fetchUsers({ page, limit: 100, type: "Car Owner" });
+    owners.push(...res.data);
+    totalPages = res.meta.totalPages;
+    page += 1;
+  } while (page <= totalPages);
+
+  const vehicles: OwnedVehicle[] = [];
+  let failedOwners = 0;
+  for (let i = 0; i < owners.length; i += 6) {
+    const batch = owners.slice(i, i + 6);
+    const results = await Promise.allSettled(batch.map((u) => fetchUserProfile(u.id)));
+    // The server allows 300 requests per 15 minutes; don't keep calling once it refuses.
+    const refused = results.find((r) => r.status === "rejected" && /too many requests/i.test(String(r.reason)));
+    if (refused) throw new Error("The server's request limit was reached. Wait 15 minutes, then reload.");
+    results.forEach((result, j) => {
+      if (result.status === "rejected") {
+        failedOwners += 1;
+        return;
+      }
+      const owner = batch[j];
+      const data = result.value.data as { typeData?: { cars?: Vehicle[] } };
+      for (const car of data.typeData?.cars ?? []) {
+        vehicles.push({ ...car, ownerId: owner.id, ownerName: getUserDisplayName(owner), ownerPhone: owner.phone });
+      }
+    });
+  }
+  if (owners.length > 0 && failedOwners === owners.length) throw new Error("Failed to load vehicles");
+
+  vehicles.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return { vehicles, failedOwners };
 }

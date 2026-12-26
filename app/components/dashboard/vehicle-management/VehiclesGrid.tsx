@@ -3,42 +3,8 @@
 import { useState } from "react";
 import { FleetDetailsDrawer } from "./FleetDetailsDrawer";
 import { VehicleDetailsDrawer } from "./VehicleDetailsDrawer";
-
-export type VehicleRow = {
-  owner: string;
-  name: string;
-  plate: string;
-  type: string;
-  colour: string;
-  colourHex: string;
-  dateAdded: string;
-};
-
-export const sampleRow: VehicleRow = {
-  owner: "Isaac Zacwurld",
-  name: "BMW M6 Coupe LCI 2014",
-  plate: "BEN 123 AA",
-  type: "Car",
-  colour: "Red",
-  colourHex: "#FB2C36",
-  dateAdded: "17-Apr-2026",
-};
-
-export const fleetSampleRow: VehicleRow = {
-  ...sampleRow,
-  owner: "Whipcare Transport",
-  name: "Whipcare Transport Vehicle +25",
-};
-
-export type VehicleTab = "Single Vehicle" | "Fleets";
-
-export const filterVehicles = (rows: VehicleRow[], query: string) => {
-  const term = query.trim().toLowerCase();
-  if (!term) return rows;
-  return rows.filter((r) =>
-    [r.owner, r.name, r.plate].some((v) => v.toLowerCase().includes(term)),
-  );
-};
+import type { OwnedVehicle } from "@/app/lib/api";
+import { formatDay, vehicleName, type VehicleTab } from "./vehicles";
 
 const headClass =
   "px-3 py-1.5 text-left text-[14px] font-semibold text-[#364153] first:pl-6 last:pr-6";
@@ -49,17 +15,19 @@ export function VehiclesGrid({
   rows,
   firstNo,
   tab = "Single Vehicle",
+  emptyText = "No vehicles found",
 }: {
-  rows: VehicleRow[];
+  rows: OwnedVehicle[][];
   firstNo: number;
   tab?: VehicleTab;
+  emptyText?: string;
 }) {
   const isFleet = tab === "Fleets";
-  const [selected, setSelected] = useState<number | null>(null);
-  const [showVehicleInfo, setShowVehicleInfo] = useState(false);
+  const [fleet, setFleet] = useState<OwnedVehicle[] | null>(null);
+  const [vehicle, setVehicle] = useState<OwnedVehicle | null>(null);
   const close = () => {
-    setSelected(null);
-    setShowVehicleInfo(false);
+    setFleet(null);
+    setVehicle(null);
   };
 
   return (
@@ -69,7 +37,7 @@ export function VehiclesGrid({
           <tr className="bg-[#F3F4F6]">
             <th className={headClass}>No</th>
             <th className={headClass}>{isFleet ? "Fleets Owner" : "Vehicle Owner"}</th>
-            <th className={headClass}>{isFleet ? "Fleet Name" : "Vehicle Name"}</th>
+            <th className={headClass}>{isFleet ? "Vehicles" : "Vehicle Name"}</th>
             <th className={headClass}>Plate Number</th>
             <th className={headClass}>Vehicle Type</th>
             <th className={headClass}>Colour</th>
@@ -83,47 +51,44 @@ export function VehiclesGrid({
                 colSpan={7}
                 className="px-6 py-10 text-center text-sm text-[#99A1AF]"
               >
-                No vehicles found
+                {emptyText}
               </td>
             </tr>
           ) : (
-            rows.map((row, i) => (
-              <tr
-                key={i}
-                onClick={() => setSelected(firstNo + i)}
-                className={`h-[52px] border-b border-[#E5E7EB] hover:bg-[#F9FAFB] cursor-pointer`}
-              >
-                <td className={`${cellClass} text-[#4A5565]`}>{firstNo + i}</td>
-                <td className={`${cellClass} text-[#4A5565]`}>{row.owner}</td>
-                <td className={`${cellClass} text-[#101828]`}>{row.name}</td>
-                <td className={`${cellClass} text-[#4A5565]`}>{row.plate}</td>
-                <td className={`${cellClass} text-[#101828]`}>{row.type}</td>
-                <td className={`${cellClass} text-[#101828]`}>
-                  <span className="flex items-center gap-1">
-                    <span
-                      className="size-4 rounded"
-                      style={{ backgroundColor: row.colourHex }}
-                    />
-                    {row.colour}
-                  </span>
-                </td>
-                <td className={`${cellClass} text-[#101828]`}>
-                  {row.dateAdded}
-                </td>
-              </tr>
-            ))
+            rows.map((cars, i) => {
+              const row = cars[0];
+              return (
+                <tr
+                  key={row.id}
+                  onClick={() => (isFleet ? setFleet(cars) : setVehicle(row))}
+                  className="h-[52px] cursor-pointer border-b border-[#E5E7EB] hover:bg-[#F9FAFB]"
+                >
+                  <td className={`${cellClass} text-[#4A5565]`}>{firstNo + i}</td>
+                  <td className={`${cellClass} text-[#4A5565]`}>{row.ownerName}</td>
+                  <td className={`${cellClass} text-[#101828]`}>
+                    {vehicleName(row)}
+                    {cars.length > 1 && ` +${cars.length - 1}`}
+                  </td>
+                  <td className={`${cellClass} text-[#4A5565]`}>{row.plateNumber || "—"}</td>
+                  <td className={`${cellClass} capitalize text-[#101828]`}>{row.vehicleType || "—"}</td>
+                  <td className={`${cellClass} text-[#101828]`}>
+                    <span className="flex items-center gap-1">
+                      <span
+                        className="size-4 rounded border border-[#E5E7EB]"
+                        style={{ backgroundColor: row.colour?.replace(/\s/g, "").toLowerCase() }}
+                      />
+                      {row.colour || "—"}
+                    </span>
+                  </td>
+                  <td className={`${cellClass} text-[#101828]`}>{formatDay(row.createdAt)}</td>
+                </tr>
+              );
+            })
           )}
         </tbody>
       </table>
-      <FleetDetailsDrawer
-        open={isFleet && selected !== null && !showVehicleInfo}
-        onClose={close}
-        onViewVehicleInfo={() => setShowVehicleInfo(true)}
-      />
-      <VehicleDetailsDrawer
-        open={selected !== null && (!isFleet || showVehicleInfo)}
-        onClose={close}
-      />
+      <FleetDetailsDrawer vehicles={vehicle ? null : fleet} onClose={close} onSelect={setVehicle} />
+      <VehicleDetailsDrawer vehicle={vehicle} onClose={close} />
     </div>
   );
 }

@@ -121,6 +121,7 @@ export function clearSession() {
   localStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
   localStorage.removeItem(ADMIN_KEY);
+  sessionStorage.removeItem("whipcare_vehicles");
 }
 
 export function getAccessToken(): string | null {
